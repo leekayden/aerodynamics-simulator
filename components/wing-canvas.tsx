@@ -90,6 +90,43 @@ function pressureColor(cp: number) {
   return mixRgb(P_LOW, P_MID, t * 2)
 }
 
+function wakeVortices(teWorld: Vec2, res: AeroResult, time: number): WakeVortex[] {
+  const wakeStrength = Math.max(0, res.separation * 0.95 + Math.max(0, res.cl) * 0.06 - 0.04)
+  if (wakeStrength <= 0.02) return []
+
+  const count = res.separation > 0.12 ? 4 : 3
+  const vortices: WakeVortex[] = []
+
+  for (let i = 0; i < count; i++) {
+    const phase = time * 1.2 - i * 0.85
+    const spin = i % 2 === 0 ? 1 : -1
+    const shed = 0.5 + 0.5 * Math.sin(phase)
+    vortices.push({
+      x: teWorld.x + 0.12 + i * 0.22 + 0.05 * shed,
+      y: teWorld.y + (i % 2 === 0 ? 0.08 : -0.07) * (0.7 + wakeStrength) + 0.03 * Math.sin(phase * 1.6),
+      strength: wakeStrength * (0.95 - i * 0.16) * spin,
+      radius: 0.06 + i * 0.02 + 0.05 * wakeStrength,
+      phase,
+    })
+  }
+
+  return vortices
+}
+
+function wakeVectorAt(point: Vec2, vortices: WakeVortex[]) {
+  let x = 0
+  let y = 0
+  for (const vortex of vortices) {
+    const dx = point.x - vortex.x
+    const dy = point.y - vortex.y
+    const r2 = dx * dx + dy * dy + vortex.radius * vortex.radius
+    const falloff = Math.exp(-r2 / (vortex.radius * 2.1))
+    x += ((-vortex.strength * dy) / r2) * 0.04 * falloff
+    y += ((vortex.strength * dx) / r2) * 0.04 * falloff
+  }
+  return { x, y }
+}
+
 interface Particle {
   x: number
   y: number
@@ -101,6 +138,14 @@ interface BlParticle {
   xf: number // chord fraction 0..1
   side: 1 | -1 // upper / lower
   h: number // height fraction within the boundary layer (0 = wall, 1 = edge)
+  phase: number
+}
+
+interface WakeVortex {
+  x: number
+  y: number
+  strength: number
+  radius: number
   phase: number
 }
 
@@ -226,6 +271,7 @@ export function WingCanvas(props: WingCanvasProps) {
     function draw() {
       const scene = sceneRef.current!
       const { res, rotated, field, streamlines, props: p } = scene
+      const t = timeRef.current
 
       // size / DPI
       const cssW = canvas.clientWidth || 900
@@ -301,14 +347,17 @@ export function WingCanvas(props: WingCanvasProps) {
 
       // ---- moving flow particles ----
       if (p.showStreamlines) {
+        const teWorld = rotated.upper[rotated.upper.length - 1]
+        const wake = wakeVortices(teWorld, res, t)
         const parts = particlesRef.current
         const dt = 0.02
         for (const pt of parts) {
           const v = field.velocity(pt.x, pt.y)
+          const wakeV = wakeVectorAt(pt, wake)
           const speed = Math.hypot(v.x, v.y)
           const prev = { x: pt.x, y: pt.y }
-          pt.x += v.x * dt
-          pt.y += v.y * dt
+          pt.x += (v.x + wakeV.x) * dt
+          pt.y += (v.y + wakeV.y) * dt
           pt.age += 1
           if (pt.x > X1 || Math.abs(pt.y) > 1.15 || pt.age > pt.life || speed < 0.03) {
             pt.x = X0 + Math.random() * 0.1
@@ -536,7 +585,7 @@ export function WingCanvas(props: WingCanvasProps) {
         ctx.font = "bold 13px ui-sans-serif, system-ui"
         ctx.fillText("LIFT", ac.x + 8, ac.y - liftLen + 4)
 
-        const dragLen = Math.min(140, 14 + res.cd * 260)
+        const dragLen = Math.min(140, 14 + res.dragN / 30)
         drawArrow(ctx, ac.x, ac.y, ac.x + dragLen, ac.y, "rgba(245,160,70,0.95)", 3)
         ctx.fillStyle = "rgba(245,180,110,0.95)"
         ctx.fillText("DRAG", ac.x + dragLen - 10, ac.y - 8)
@@ -555,6 +604,32 @@ export function WingCanvas(props: WingCanvasProps) {
         ctx.fillStyle = "rgba(160,200,255,0.85)"
         ctx.font = "11px ui-sans-serif, system-ui"
         ctx.fillText("downwash", lbl.x - 20, lbl.y)
+      }
+
+      // ---- wake vortices / eddies ----
+      if (p.showVectors && res.separation > 0.02) {
+        const teWorld = rotated.upper[rotated.upper.length - 1]
+        const wake = wakeVortices(teWorld, res, t)
+        for (const vortex of wake) {
+          const s = toScreen(vortex, m)
+          const r = Math.max(10, vortex.radius * m.scale * 1.35)
+          const isPositive = vortex.strength > 0
+          ctx.save()
+          ctx.strokeStyle = isPositive ? "rgba(120,190,255,0.36)" : "rgba(255,145,105,0.38)"
+          ctx.fillStyle = isPositive ? "rgba(120,190,255,0.18)" : "rgba(255,145,105,0.18)"
+          ctx.lineWidth = 2
+          ctx.beginPath()
+          ctx.arc(s.x, s.y, r, vortex.phase, vortex.phase + Math.PI * 1.55)
+          ctx.stroke()
+          ctx.beginPath()
+          ctx.arc(s.x, s.y, r * 0.44, 0, Math.PI * 2)
+          ctx.fill()
+          ctx.restore()
+        }
+        const label = toScreen({ x: teWorld.x + 0.88, y: -0.06 }, m)
+        ctx.fillStyle = "rgba(185,210,245,0.88)"
+        ctx.font = "11px ui-sans-serif, system-ui"
+        ctx.fillText("wake vortices / eddies", label.x - 34, label.y)
       }
 
       // ---- velocity legend ----
@@ -584,7 +659,7 @@ export function WingCanvas(props: WingCanvasProps) {
       ref={canvasRef}
       className="h-full w-full rounded-lg"
       role="img"
-      aria-label="Animated airfoil showing airflow streamlines, pressure distribution, boundary layer, and lift and drag vectors"
+      aria-label="Animated airfoil showing airflow streamlines, pressure distribution, boundary layer, wake vortices, and lift and drag vectors"
     />
   )
 }
