@@ -371,6 +371,14 @@ export function buildFlowField(res: AeroResult, U = 1): FlowField {
       u += (-Q / (2 * Math.PI)) * (dx / r2)
       v += (-Q / (2 * Math.PI)) * (dy / r2)
     }
+    // Persistent downwash: the lifting wing turns the flow downward behind
+    // the trailing edge (the reaction that produces lift). This makes the
+    // induced downward deflection of the passing particles clearly visible.
+    {
+      const behind = x - sink.x
+      const ramp = smoothstep((behind + 0.2) / 0.5)
+      v -= 0.24 * Math.max(0, cl) * ramp
+    }
 
     // In the separated wake, momentum is lost: damp the flow and add a slow
     // recirculating eddy so streamlines stagnate/roll up.
