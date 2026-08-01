@@ -161,9 +161,9 @@ export function WingCanvas(props: WingCanvasProps) {
   }, [])
 
   useEffect(() => {
-    const canvas = canvasRef.current
+    const canvas = canvasRef.current!
     if (!canvas) return
-    const ctx = canvas.getContext("2d")
+    const ctx = canvas.getContext("2d")!
     if (!ctx) return
 
     let mapping: Mapping = { scale: 100, ox: 0, oy: 0 }
