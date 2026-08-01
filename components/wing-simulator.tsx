@@ -30,10 +30,13 @@ export function WingSimulator() {
   })
 
   const res = useMemo(
-    () => computeAero({ aoaDeg, speedKt, condition, flaps }),
-    [aoaDeg, speedKt, condition, flaps],
+    () => computeAero({ aoaDeg, speedKt, condition, flaps, boundaryLayer: toggles.showBoundaryLayer }),
+    [aoaDeg, speedKt, condition, flaps, toggles.showBoundaryLayer],
   )
-  const curveInput = useMemo(() => ({ speedKt, condition, flaps }), [speedKt, condition, flaps])
+  const curveInput = useMemo(
+    () => ({ speedKt, condition, flaps, boundaryLayer: toggles.showBoundaryLayer }),
+    [speedKt, condition, flaps, toggles.showBoundaryLayer],
+  )
 
   const toggle = (key: keyof Toggles) => setToggles((t) => ({ ...t, [key]: !t[key] }))
 
@@ -52,7 +55,7 @@ export function WingSimulator() {
       <div className="grid gap-6 lg:grid-cols-[1fr_300px]">
         {/* main column */}
         <div className="flex flex-col gap-4 lg:order-1">
-          <div className="aspect-[16/9] w-full overflow-hidden rounded-lg border border-border bg-[#0e1626]">
+          <div className="aspect-video w-full overflow-hidden rounded-lg border border-border bg-[#0e1626]">
             <WingCanvas
               res={res}
               condition={condition}

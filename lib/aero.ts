@@ -10,6 +10,7 @@ export interface SimInput {
   speedKt: number
   condition: WingCondition
   flaps: boolean
+  boundaryLayer: boolean
 }
 
 export interface AeroResult {
@@ -83,7 +84,7 @@ function smoothstep(t: number) {
 }
 
 export function computeAero(input: SimInput): AeroResult {
-  const { aoaDeg, speedKt } = input
+  const { aoaDeg, speedKt, boundaryLayer } = input
   const cfg = config(input)
   const { clAlpha, aoaZeroLift, stallAngle, cd0, k, postStallDrop } = cfg
 
@@ -91,7 +92,9 @@ export function computeAero(input: SimInput): AeroResult {
 
   // Lift coefficient: linear until stall, then a post-stall decline.
   let cl: number
-  if (aoaDeg <= stallAngle) {
+  if (!boundaryLayer) {
+    cl = clAlpha * (aoaDeg - aoaZeroLift)
+  } else if (aoaDeg <= stallAngle) {
     // Slight rounding of the curve as it approaches the peak.
     const linear = clAlpha * (aoaDeg - aoaZeroLift)
     const roundBlend = smoothstep((aoaDeg - (stallAngle - 4)) / 4)
@@ -104,7 +107,7 @@ export function computeAero(input: SimInput): AeroResult {
 
   // Drag: parasite + induced (parabolic polar), with a sharp rise past stall.
   let cd = cd0 + k * cl * cl
-  if (aoaDeg > stallAngle) {
+  if (boundaryLayer && aoaDeg > stallAngle) {
     const over = aoaDeg - stallAngle
     cd += 0.012 * over + 0.0016 * over * over
   }
@@ -116,21 +119,23 @@ export function computeAero(input: SimInput): AeroResult {
 
   // Separation: begins to creep forward from the trailing edge a few degrees
   // before stall, then advances rapidly once stalled.
-  const sepStart = stallAngle - 6
   let separation = 0
-  if (aoaDeg > sepStart) {
-    const preStall = smoothstep((aoaDeg - sepStart) / 6) * 0.35
-    const postStall =
-      aoaDeg > stallAngle ? smoothstep((aoaDeg - stallAngle) / 6) * 0.55 : 0
-    separation = Math.min(0.9, preStall + postStall)
+  if (boundaryLayer) {
+    const sepStart = stallAngle - 6
+    if (aoaDeg > sepStart) {
+      const preStall = smoothstep((aoaDeg - sepStart) / 6) * 0.35
+      const postStall =
+        aoaDeg > stallAngle ? smoothstep((aoaDeg - stallAngle) / 6) * 0.55 : 0
+      separation = Math.min(0.9, preStall + postStall)
+    }
   }
   const separationX = 1 - separation
 
   // Suction peak marches toward the leading edge as AOA increases.
   const minPressureX = Math.max(0.04, 0.28 - 0.011 * Math.max(0, aoaDeg - aoaZeroLift))
 
-  const stalled = aoaDeg > stallAngle
-  const nearStall = !stalled && aoaDeg > stallAngle - 3
+  const stalled = boundaryLayer ? aoaDeg > stallAngle : false
+  const nearStall = boundaryLayer ? !stalled && aoaDeg > stallAngle - 3 : false
 
   return {
     aoaDeg,

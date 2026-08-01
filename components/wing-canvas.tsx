@@ -529,7 +529,7 @@ export function WingCanvas(props: WingCanvasProps) {
       if (p.showVectors) {
         const acWorld = rotateForAoa({ x: 0.25, y: 0 }, res.aoaDeg)
         const ac = toScreen(acWorld, m)
-        const liftLen = Math.min(150, 22 + res.cl * 55)
+        const liftLen = Math.min(150, 18 + res.liftN / 500)
         // lift acts perpendicular to freestream (up); drag along freestream (downstream)
         drawArrow(ctx, ac.x, ac.y, ac.x, ac.y - liftLen, "rgba(80,220,140,0.95)", 3)
         ctx.fillStyle = "rgba(120,235,170,0.95)"

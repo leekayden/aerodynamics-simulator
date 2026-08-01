@@ -44,7 +44,7 @@ export function ControlPanel(props: ControlPanelProps) {
           step={1}
           value={props.aoaDeg}
           onChange={(e) => props.onAoa(Number(e.target.value))}
-          className="w-full accent-[var(--color-primary)]"
+          className="w-full accent-(--color-primary)"
         />
         <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
           {AOA_MARKS.map((m) => (
@@ -69,7 +69,7 @@ export function ControlPanel(props: ControlPanelProps) {
           step={5}
           value={props.speedKt}
           onChange={(e) => props.onSpeed(Number(e.target.value))}
-          className="w-full accent-[var(--color-primary)]"
+          className="w-full accent-(--color-primary)"
         />
         <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
           <span>50 kt</span>
@@ -112,7 +112,7 @@ export function ControlPanel(props: ControlPanelProps) {
         <div className="flex flex-col gap-1.5">
           <LayerToggle label="Streamlines & velocity" on={props.toggles.showStreamlines} onClick={() => props.onToggle("showStreamlines")} />
           <LayerToggle label="Surface pressure" on={props.toggles.showPressure} onClick={() => props.onToggle("showPressure")} />
-          <LayerToggle label="Boundary layer" on={props.toggles.showBoundaryLayer} onClick={() => props.onToggle("showBoundaryLayer")} />
+          <LayerToggle label="Boundary layer simulation" on={props.toggles.showBoundaryLayer} onClick={() => props.onToggle("showBoundaryLayer")} />
           <LayerToggle label="Lift / drag / downwash" on={props.toggles.showVectors} onClick={() => props.onToggle("showVectors")} />
           <LayerToggle label="Pressure gradients" on={props.toggles.showGradients} onClick={() => props.onToggle("showGradients")} />
         </div>
