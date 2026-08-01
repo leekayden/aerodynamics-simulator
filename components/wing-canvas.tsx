@@ -9,6 +9,7 @@ import {
   buildFlowField,
   rotateForAoa,
   pressureDistribution,
+  velocityRatio,
 } from "@/lib/aero"
 
 interface WingCanvasProps {
@@ -35,6 +36,24 @@ interface Mapping {
 
 function toScreen(p: Vec2, m: Mapping) {
   return { x: m.ox + p.x * m.scale, y: m.oy - p.y * m.scale }
+}
+
+// Boundary-layer thickness (chord units) at a chord fraction. It grows from
+// the leading edge toward the trailing edge and thickens with separation and
+// a contaminated surface, exaggerated so the shear layer is clearly visible.
+function blThickness(
+  xf: number,
+  side: 1 | -1,
+  separation: number,
+  separationX: number,
+  contaminated: boolean,
+) {
+  let t = 0.012 + 0.055 * Math.pow(xf, 0.7)
+  if (contaminated) t *= 1.5
+  if (side === 1 && separation > 0.05 && xf > separationX) {
+    t += 0.14 * separation * ((xf - separationX) / (1 - separationX + 0.001))
+  }
+  return t
 }
 
 // ---- color helpers ----
@@ -81,6 +100,7 @@ interface Particle {
 interface BlParticle {
   xf: number // chord fraction 0..1
   side: 1 | -1 // upper / lower
+  h: number // height fraction within the boundary layer (0 = wall, 1 = edge)
   phase: number
 }
 
@@ -154,8 +174,16 @@ export function WingCanvas(props: WingCanvasProps) {
     particlesRef.current = parts
 
     const bl: BlParticle[] = []
-    for (let i = 0; i < 70; i++) {
-      bl.push({ xf: Math.random(), side: i % 5 === 0 ? -1 : 1, phase: Math.random() * Math.PI * 2 })
+    // Seed rakes across the chord, each with a spread of heights so the
+    // velocity gradient (slow near the wall, fast at the edge) is visible.
+    for (let i = 0; i < 240; i++) {
+      const side: 1 | -1 = i % 6 === 0 ? -1 : 1
+      bl.push({
+        xf: Math.random(),
+        side,
+        h: Math.random(),
+        phase: Math.random() * Math.PI * 2,
+      })
     }
     blRef.current = bl
   }, [])
@@ -388,41 +416,83 @@ export function WingCanvas(props: WingCanvasProps) {
         }
       }
 
-      // ---- boundary layer particles ----
+      // ---- boundary layer: thickness band + shear-profile particles ----
       if (p.showBoundaryLayer) {
         const t = timeRef.current
+        const contaminated = p.condition === "contaminated"
+
+        // Translucent band showing the boundary-layer thickness on each side.
+        const drawBand = (side: 1 | -1) => {
+          const N = 40
+          ctx.beginPath()
+          for (let i = 0; i <= N; i++) {
+            const xf = i / N
+            const sp = surfacePoint(Math.min(0.999, Math.max(0.001, xf)), side)
+            const s = toScreen(sp.pos, m)
+            if (i === 0) ctx.moveTo(s.x, s.y)
+            else ctx.lineTo(s.x, s.y)
+          }
+          for (let i = N; i >= 0; i--) {
+            const xf = i / N
+            const sp = surfacePoint(Math.min(0.999, Math.max(0.001, xf)), side)
+            const th = blThickness(xf, side, res.separation, res.separationX, contaminated)
+            const ex = sp.pos.x + sp.normal.x * th
+            const ey = sp.pos.y + sp.normal.y * th
+            const s = toScreen({ x: ex, y: ey }, m)
+            ctx.lineTo(s.x, s.y)
+          }
+          ctx.closePath()
+          ctx.fillStyle = side === 1 ? "rgba(90,190,255,0.12)" : "rgba(90,190,255,0.07)"
+          ctx.fill()
+        }
+        drawBand(1)
+        drawBand(-1)
+
+        // Particles distributed through the layer. Speed scales with height
+        // (no-slip at the wall -> freestream at the edge) so the shear is
+        // obvious; the flow stalls and rolls up in the separated region.
         for (const bp of blRef.current) {
           const separated = bp.side === 1 && bp.xf > res.separationX && res.separation > 0.05
           const adverse = bp.side === 1 && bp.xf > res.minPressureX
-          // advance
+          const heightFac = 0.12 + 0.88 * bp.h // no-slip near the wall
           let speedFac = 1
-          if (adverse) speedFac = 0.55
-          if (separated) speedFac = 0.12
-          bp.xf += 0.0045 * speedFac * (res.speedKt / 120)
-          if (bp.xf > 1) bp.xf = 0.02 + Math.random() * 0.05
-          const sp = surfacePoint(Math.min(0.999, bp.xf), bp.side)
-          // boundary-layer thickness grows toward TE and with separation
-          let thick = 0.006 + 0.02 * bp.xf
-          let wobble = 0
-          if (separated) {
-            thick += 0.05 * res.separation
-            wobble = Math.sin(t * 6 + bp.phase + bp.xf * 20) * 0.03 * res.separation
-          } else if (adverse && res.nearStall) {
-            wobble = Math.sin(t * 5 + bp.phase) * 0.012
+          if (adverse) speedFac = 0.6
+          if (separated) speedFac = 0.18
+          bp.xf += 0.006 * speedFac * heightFac * (res.speedKt / 120)
+          if (bp.xf > 1) {
+            bp.xf = 0.01 + Math.random() * 0.04
+            bp.h = Math.random()
           }
-          const off = thick + wobble
+          const th = blThickness(bp.xf, bp.side, res.separation, res.separationX, contaminated)
+          const sp = surfacePoint(Math.min(0.999, bp.xf), bp.side)
+          let off = th * bp.h
+          if (separated) {
+            off += Math.sin(t * 6 + bp.phase + bp.xf * 18) * 0.03 * res.separation
+          } else if (adverse && res.nearStall) {
+            off += Math.sin(t * 5 + bp.phase) * 0.008
+          }
           const wx = sp.pos.x + sp.normal.x * off
           const wy = sp.pos.y + sp.normal.y * off
           const s = toScreen({ x: wx, y: wy }, m)
+          const r = separated ? 2.2 : 1.1 + heightFac * 1.3
           ctx.fillStyle = separated
-            ? "rgba(235,120,80,0.9)"
-            : bp.side === 1
-              ? "rgba(120,210,255,0.9)"
-              : "rgba(120,210,255,0.55)"
+            ? "rgba(235,120,80,0.92)"
+            : `rgba(${Math.round(90 + 90 * heightFac)}, ${Math.round(200 + 20 * heightFac)}, 255, ${0.45 + 0.5 * heightFac})`
           ctx.beginPath()
-          ctx.arc(s.x, s.y, separated ? 2.2 : 1.6, 0, Math.PI * 2)
+          ctx.arc(s.x, s.y, r, 0, Math.PI * 2)
           ctx.fill()
         }
+
+        // Label
+        const midU = surfacePoint(0.55, 1)
+        const th = blThickness(0.55, 1, res.separation, res.separationX, contaminated)
+        const lp = toScreen(
+          { x: midU.pos.x + midU.normal.x * (th + 0.08), y: midU.pos.y + midU.normal.y * (th + 0.08) },
+          m,
+        )
+        ctx.fillStyle = "rgba(150,215,255,0.9)"
+        ctx.font = "11px ui-sans-serif, system-ui"
+        ctx.fillText("boundary layer (slow near skin → fast at edge)", lp.x - 60, lp.y)
       }
 
       // ---- adverse / favourable gradient labels + min-pressure marker ----
