@@ -134,11 +134,10 @@ function SegButton({
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-md border px-3 py-2 text-sm transition-colors ${
-        active
+      className={`rounded-md border px-3 py-2 text-sm transition-colors ${active
           ? "border-primary bg-primary/15 text-primary"
           : "border-border bg-secondary text-muted-foreground hover:text-foreground"
-      }`}
+        }`}
     >
       {children}
     </button>
@@ -155,9 +154,8 @@ function LayerToggle({ label, on, onClick }: { label: string; on: boolean; onCli
     >
       <span>{label}</span>
       <span
-        className={`ml-2 flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors ${
-          on ? "bg-primary" : "bg-muted"
-        }`}
+        className={`ml-2 flex h-5 w-9 shrink-0 items-center rounded-full p-0.5 transition-colors ${on ? "bg-primary" : "bg-muted"
+          }`}
       >
         <span
           className={`h-4 w-4 rounded-full bg-background transition-transform ${on ? "translate-x-4" : "translate-x-0"}`}

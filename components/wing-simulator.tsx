@@ -1,12 +1,12 @@
 "use client"
 
-import { useMemo, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { type WingCondition, computeAero } from "@/lib/aero"
 import { WingCanvas } from "@/components/wing-canvas"
 import { ControlPanel } from "@/components/control-panel"
 import { Readouts, BernoulliPanel } from "@/components/readouts"
 import { LiftExplanation, GradientExplanation } from "@/components/educational-notes"
-import { LiftCurve, DragCurve, CpGraph } from "@/components/graphs"
+import { LiftCurve, DragCurve, CpGraph, LiftDragRatioCurve } from "@/components/graphs"
 
 interface Toggles {
   showStreamlines: boolean
@@ -16,18 +16,70 @@ interface Toggles {
   showGradients: boolean
 }
 
+interface SavedSimulatorState {
+  aoaDeg: number
+  speedKt: number
+  condition: WingCondition
+  flaps: boolean
+  toggles: Toggles
+}
+
+const STORAGE_KEY = "aerodynamics-simulator-state"
+const DEFAULT_TOGGLES: Toggles = {
+  showStreamlines: true,
+  showPressure: true,
+  showBoundaryLayer: true,
+  showVectors: true,
+  showGradients: true,
+}
+
+function loadSavedState(): SavedSimulatorState | null {
+  if (typeof window === "undefined") return null
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<SavedSimulatorState>
+    return {
+      aoaDeg: typeof parsed.aoaDeg === "number" ? parsed.aoaDeg : 6,
+      speedKt: typeof parsed.speedKt === "number" ? parsed.speedKt : 120,
+      condition: parsed.condition === "contaminated" ? "contaminated" : "smooth",
+      flaps: typeof parsed.flaps === "boolean" ? parsed.flaps : false,
+      toggles: { ...DEFAULT_TOGGLES, ...(parsed.toggles ?? {}) },
+    }
+  } catch {
+    return null
+  }
+}
+
+function saveState(state: SavedSimulatorState) {
+  if (typeof window === "undefined") return
+  window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+}
+
 export function WingSimulator() {
   const [aoaDeg, setAoa] = useState(6)
   const [speedKt, setSpeed] = useState(120)
   const [condition, setCondition] = useState<WingCondition>("smooth")
   const [flaps, setFlaps] = useState(false)
-  const [toggles, setToggles] = useState<Toggles>({
-    showStreamlines: true,
-    showPressure: true,
-    showBoundaryLayer: true,
-    showVectors: true,
-    showGradients: true,
-  })
+  const [toggles, setToggles] = useState<Toggles>(DEFAULT_TOGGLES)
+  const [hasLoadedState, setHasLoadedState] = useState(false)
+
+  useEffect(() => {
+    const loaded = loadSavedState()
+    if (loaded) {
+      setAoa(loaded.aoaDeg)
+      setSpeed(loaded.speedKt)
+      setCondition(loaded.condition)
+      setFlaps(loaded.flaps)
+      setToggles(loaded.toggles)
+    }
+    setHasLoadedState(true)
+  }, [])
+
+  useEffect(() => {
+    if (!hasLoadedState) return
+    saveState({ aoaDeg, speedKt, condition, flaps, toggles })
+  }, [aoaDeg, speedKt, condition, flaps, toggles, hasLoadedState])
 
   const res = useMemo(
     () => computeAero({ aoaDeg, speedKt, condition, flaps, boundaryLayer: toggles.showBoundaryLayer }),
@@ -70,9 +122,10 @@ export function WingSimulator() {
 
           <Readouts res={res} />
 
-          <div className="grid gap-4 md:grid-cols-3">
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
             <LiftCurve input={curveInput} res={res} />
             <DragCurve input={curveInput} res={res} />
+            <LiftDragRatioCurve input={curveInput} res={res} />
             <CpGraph res={res} />
           </div>
         </div>

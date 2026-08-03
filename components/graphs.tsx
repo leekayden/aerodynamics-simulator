@@ -74,6 +74,48 @@ export function DragCurve({ input, res }: { input: Omit<SimInput, "aoaDeg">; res
   )
 }
 
+export function LiftDragRatioCurve({ input, res }: { input: Omit<SimInput, "aoaDeg">; res: AeroResult }) {
+  const { cl, cd } = useMemo(() => sampleCurves(input), [input])
+  const aMin = -6
+  const aMax = 22
+
+  const ratio = cl.map((p, i) => ({ x: p.x, y: p.y / Math.max(0.05, cd[i]?.y ?? 0.05) }))
+  const yValues = ratio.map((p) => p.y)
+  const yMin = Math.min(-4, ...yValues, res.cl / Math.max(0.05, res.cd) - 0.5)
+  const yMax = Math.max(16, ...yValues, res.cl / Math.max(0.05, res.cd) + 0.5)
+
+  const path = ratio
+    .map((p, i) => `${i ? "L" : "M"}${scaleX(p.x, aMin, aMax).toFixed(1)},${scaleY(p.y, yMin, yMax).toFixed(1)}`)
+    .join(" ")
+  const curX = scaleX(res.aoaDeg, aMin, aMax)
+  const curY = scaleY(res.cl / Math.max(0.05, res.cd), yMin, yMax)
+  const maxPoint = ratio.reduce((best, point) => (point.y > best.y ? point : best), ratio[0])
+  const maxX = scaleX(maxPoint.x, aMin, aMax)
+  const maxY = scaleY(maxPoint.y, yMin, yMax)
+
+  return (
+    <ChartFrame title="Graph 4 — Lift/Drag Ratio vs AOA">
+      <Axes
+        xLabel="AOA (deg)"
+        yLabel="L/D"
+        xMin={aMin}
+        xMax={aMax}
+        yMin={yMin}
+        yMax={yMax}
+        xTicks={[-5, 0, 5, 10, 15, 20]}
+        yTicks={[0, 2, 4, 6, 8, 10]}
+      />
+      <line x1={curX} y1={PAD.t} x2={curX} y2={H - PAD.b} stroke="rgba(95,208,138,0.55)" strokeDasharray="3 3" />
+      <text x={curX + 3} y={PAD.t + 10} fontSize="9" fill="rgba(120,235,170,0.9)">current AOA</text>
+      <line x1={maxX} y1={PAD.t} x2={maxX} y2={H - PAD.b} stroke="rgba(255,225,120,0.35)" strokeDasharray="2 2" />
+      <text x={maxX + 3} y={H - PAD.b - 4} fontSize="8" fill="rgba(255,225,120,0.9)">peak</text>
+      <path d={path} fill="none" stroke="#7fb2ff" strokeWidth={2} />
+      <circle cx={curX} cy={curY} r={4} fill={res.stalled ? "#e63c32" : "#5fd08a"} stroke="#0e1626" strokeWidth={1.5} />
+      <circle cx={maxX} cy={maxY} r={3.5} fill="#ffdf77" stroke="#0e1626" strokeWidth={1.2} />
+    </ChartFrame>
+  )
+}
+
 export function CpGraph({ res }: { res: AeroResult }) {
   const cp = useMemo(() => pressureDistribution(res, 60), [res])
   const xMin = 0

@@ -119,14 +119,14 @@ export function computeAero(input: SimInput): AeroResult {
 
   // Separation: begins to creep forward from the trailing edge a few degrees
   // before stall, then advances rapidly once stalled.
-  let separation = 0
+  let separation = 0.03 + 0.002 * Math.max(0, aoaDeg - 2)
   if (boundaryLayer) {
     const sepStart = stallAngle - 6
     if (aoaDeg > sepStart) {
       const preStall = smoothstep((aoaDeg - sepStart) / 6) * 0.35
       const postStall =
         aoaDeg > stallAngle ? smoothstep((aoaDeg - stallAngle) / 6) * 0.55 : 0
-      separation = Math.min(0.9, preStall + postStall)
+      separation = Math.min(0.9, separation + preStall + postStall)
     }
   }
   const separationX = 1 - separation
